@@ -1,0 +1,36 @@
+pipeline {
+    agent any
+    environment {
+        REGISTRY = 'localhost:5005'
+    }
+    stages {
+        stage('Checkout') {
+            steps { checkout scm }
+        }
+        stage('Build images') {
+            steps {
+                sh 'docker build -f docker/Dockerfile.app -t llm-app:latest .'
+                sh 'docker build -f docker/Dockerfile.mlflow -t llm-mlflow:latest .'
+            }
+        }
+        stage('Test') {
+            steps {
+                sh 'docker run --rm llm-app:latest sh -c "pip install -q pytest && python -m pytest -q tests"'
+            }
+        }
+        stage('Push to local registry') {
+            steps {
+                sh '''
+                  docker start registry || docker run -d --name registry -p 127.0.0.1:5005:5000 registry:2
+                  for i in llm-app llm-mlflow; do
+                    docker tag $i:latest $REGISTRY/$i:$BUILD_NUMBER
+                    docker push $REGISTRY/$i:$BUILD_NUMBER
+                  done
+                '''
+            }
+        }
+        stage('Deploy to Kubernetes') {
+            steps { sh 'bash k8s/deploy.sh' }
+        }
+    }
+}

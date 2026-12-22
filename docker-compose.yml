@@ -1,0 +1,48 @@
+services:
+  mlflow:
+    build: {context: ., dockerfile: docker/Dockerfile.mlflow}
+    image: llm-mlflow:latest
+    volumes: ["./mlflow:/data"]
+    ports: ["127.0.0.1:5000:5000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      retries: 30
+  model:
+    image: llm-mlflow:latest
+    command: mlflow models serve -m models:/qwen-realestate/latest -h 0.0.0.0 -p 5001 --env-manager local
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_SCORING_SERVER_REQUEST_TIMEOUT: "900"
+    volumes: ["${HOME}/.cache/huggingface:/root/.cache/huggingface"]
+    ports: ["127.0.0.1:5001:5001"]
+    depends_on:
+      mlflow: {condition: service_healthy}
+    restart: unless-stopped
+  chroma:
+    image: chromadb/chroma:1.5.9
+    volumes: ["chroma:/data"]
+  app:
+    build: {context: ., dockerfile: docker/Dockerfile.app}
+    image: llm-app:latest
+    environment:
+      CHROMA_HOST: chroma
+      LLM_URL: http://model:5001/invocations
+      MLFLOW_URL: http://mlflow:5000
+    ports: ["127.0.0.1:8501:8501"]
+    depends_on: [chroma, model]
+  prometheus:
+    image: prom/prometheus:latest
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["127.0.0.1:9090:9090"]
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+    volumes:
+      - ./monitoring/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - ./monitoring/dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./monitoring/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
+    ports: ["127.0.0.1:3000:3000"]
+volumes:
+  chroma:

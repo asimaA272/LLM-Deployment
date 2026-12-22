@@ -11,10 +11,11 @@ mlflow.set_tracking_uri(os.getenv("MLFLOW_TRACKING_URI", "http://localhost:5000"
 mlflow.set_experiment("qwen-lora-finetune")
 
 tok = AutoTokenizer.from_pretrained(BASE)
-model = AutoModelForCausalLM.from_pretrained(BASE, dtype=torch.bfloat16)
+model = AutoModelForCausalLM.from_pretrained(BASE, dtype=torch.float32)
 cfg = LoraConfig(r=8, lora_alpha=16, lora_dropout=0.05,
                  target_modules=["q_proj", "v_proj"], task_type="CAUSAL_LM")
 model = get_peft_model(model, cfg)
+model.enable_input_require_grads()
 model.print_trainable_parameters()
 
 MAXLEN = 640
@@ -38,7 +39,7 @@ args = TrainingArguments(
     output_dir="models/trainer_out", per_device_train_batch_size=1,
     gradient_accumulation_steps=4, num_train_epochs=EPOCHS, learning_rate=LR,
     logging_steps=1, save_strategy="no", report_to="none",
-    remove_unused_columns=False, use_cpu=True)
+    remove_unused_columns=False, use_cpu=True, gradient_checkpointing=True, max_steps=int(os.getenv("MAX_STEPS", "-1")))
 collator = DataCollatorForSeq2Seq(tok, padding=True, label_pad_token_id=-100)
 trainer = Trainer(model=model, args=args, train_dataset=data, data_collator=collator)
 

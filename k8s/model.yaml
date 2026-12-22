@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: model
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: model}
+  template:
+    metadata:
+      labels: {app: model}
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: model
+          image: llm-mlflow:latest
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 5001}]
+          command: ["mlflow", "models", "serve", "-m", "models:/qwen-realestate/latest", "-h", "0.0.0.0", "-p", "5001", "--env-manager", "local"]
+          env:
+            - {name: MLFLOW_TRACKING_URI, value: "http://mlflow:5000"}
+            - {name: MLFLOW_SCORING_SERVER_REQUEST_TIMEOUT, value: "900"}
+          readinessProbe:
+            httpGet: {path: /ping, port: 5001}
+            periodSeconds: 15
+          volumeMounts: [{name: hf, mountPath: /root/.cache/huggingface}]
+      volumes: [{name: hf, hostPath: {path: /data/hf, type: DirectoryOrCreate}}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: model
+spec:
+  type: ClusterIP
+  selector: {app: model}
+  ports:
+    - {name: p5001, port: 5001, targetPort: 5001}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: hf-cache
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 10Gi}
