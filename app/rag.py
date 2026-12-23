@@ -46,4 +46,7 @@ def ask(question):
     body = {"dataframe_records": [{"prompt": build_prompt(context, question)}]}
     r = requests.post(LLM_URL, json=body, timeout=900)
     r.raise_for_status()
-    return r.json()["predictions"][0], sorted({p for _, p, _ in hits})
+    answer = r.json()["predictions"][0]
+    if "could not find this in the PDF" in answer:
+        return REFUSAL, []
+    return answer, sorted({p for _, p, _ in hits})
